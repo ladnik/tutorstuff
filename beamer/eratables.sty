@@ -1,0 +1,457 @@
+\ProvidesPackage{eratables}
+\RequirePackage{amssymb}
+\RequirePackage{tabularray}
+\RequirePackage{tikz}
+\usetikzlibrary{matrix, positioning, fit}
+
+\definecolor{eratableshead}{RGB}{0,101,189}
+\colorlet{eratablesstripe}{black!7}
+\colorlet{eratablesrule}{black!30}
+
+\NewTblrEnviron{eratblr}
+\SetTblrInner[eratblr]{
+	cells = {font=\sffamily},
+	vlines = {fg=eratablesrule},
+	vline{2-Y} = {1}{fg=white},
+	hline{Z} = {fg=eratablesrule},
+	row{odd} = {bg=eratablesstripe},
+	row{1} = {bg=eratableshead, fg=white, font=\bfseries\sffamily},
+}
+
+% RISC-V registers and their use
+\NewDocumentCommand{\RiscvRegisterTable}{}{%
+	\begin{eratblr}{
+		colspec = {lll},
+		rowsep = 1.5pt,
+		cell{2-Z}{1,2} = {font=\ttfamily},
+			}
+		Name       & Register Number & Use                              \\
+		zero       & x0              & Constant value 0                 \\
+		ra         & x1              & Return address                   \\
+		sp         & x2              & Stack pointer                    \\
+		gp         & x3              & Global pointer                   \\
+		tp         & x4              & Thread pointer                   \\
+		t0\,--\,2  & x5\,--\,7       & Temporary registers              \\
+		s0/fp      & x8              & Saved register/Frame pointer     \\
+		s1         & x9              & Saved register                   \\
+		a0\,--\,1  & x10\,--\,11     & Function arguments/Return values \\
+		a2\,--\,7  & x12\,--\,17     & Function arguments               \\
+		s2\,--\,11 & x18\,--\,27     & Saved registers                  \\
+		t3\,--\,6  & x28\,--\,31     & Temporary registers              \\
+	\end{eratblr}%
+}
+
+% Instruction table: \RiscvInstructionTable{addi, add, sub} typesets the rows of the given instructions (in that
+% order), \RiscvInstructionCard all instructions of the reference card. Both take additional tblr options as
+% optional argument. Rows are declared with \RiscvDefineInstruction{<name>}{<row>}; the starred form marks
+% instructions that need the instr_{31:25} footnote.
+\newif\iferatables@note
+\def\eratables@body{}
+
+\ExplSyntaxOn
+\prop_new:N \g__eratables_instr_prop
+\clist_new:N \g__eratables_note_clist
+\tl_new:N \l__eratables_row_tl
+
+\msg_new:nnn { eratables } { unknown-instruction } { Unknown~RISC-V~instruction~'#1'. }
+
+\NewDocumentCommand{\RiscvDefineInstruction}{smm}{
+	\prop_gput:Nnn \g__eratables_instr_prop {#2} {#3}
+	\IfBooleanT{#1}{ \clist_gput_right:Nn \g__eratables_note_clist {#2} }
+}
+
+% Collects the rows of the given instructions in \eratables@body and sets \iferatables@note
+\cs_new_protected:Npn \__eratables_build_body:n #1 {
+	\tl_clear:N \eratables@body
+	\eratables@notefalse
+	\clist_map_inline:nn {#1} {
+		\prop_get:NnNF \g__eratables_instr_prop {##1} \l__eratables_row_tl
+		{ \msg_error:nnn { eratables } { unknown-instruction } {##1} }
+		\tl_put_right:NV \eratables@body \l__eratables_row_tl
+		\tl_put_right:Nn \eratables@body { \\ }
+		\clist_if_in:NnT \g__eratables_note_clist {##1} { \eratables@notetrue }
+	}
+}
+
+\NewDocumentCommand{\RiscvInstructionTable}{O{}m}{
+	\__eratables_build_body:n {#2}
+	\eratables@instructiontable{#1}
+}
+
+\clist_const:Nn \c__eratables_card_clist {
+	lb, lh, lw, lbu, lhu,
+	addi, slli, slti, sltiu, xori, srli, srai, ori, andi,
+	auipc,
+	sb, sh, sw,
+	add, sub, sll, slt, sltu, xor, srl, sra, or, and,
+	mul, mulh, mulhsu, mulhu,
+	lui,
+	beq, bne, blt, bge, bltu, bgeu,
+	jalr, jal
+}
+
+\cs_generate_variant:Nn \__eratables_build_body:n { V }
+
+\NewDocumentCommand{\RiscvInstructionCard}{O{}}{
+	\__eratables_build_body:V \c__eratables_card_clist
+	\eratables@instructiontable{#1}
+}
+
+\clist_new:N \l__eratables_card_clist
+\clist_new:N \l__eratables_card_exclude_clist
+\bool_new:N \l__eratables_card_pseudo_bool
+\keys_define:nn { eratables/card } {
+	instructions .clist_set:N = \l__eratables_card_clist,
+	exclude      .clist_set:N = \l__eratables_card_exclude_clist,
+	pseudo       .bool_set:N  = \l__eratables_card_pseudo_bool,
+	pseudo       .default:n   = true,
+}
+
+\cs_new_protected:Npn \eratables@setcardkeys #1 {
+	\clist_set_eq:NN \l__eratables_card_clist \c__eratables_card_clist
+	\clist_clear:N \l__eratables_card_exclude_clist
+	\bool_set_true:N \l__eratables_card_pseudo_bool
+	\keys_set:nn { eratables/card } {#1}
+	\clist_map_inline:Nn \l__eratables_card_exclude_clist {
+		\prop_if_in:NnF \g__eratables_instr_prop {##1}
+		{ \msg_error:nnn { eratables } { unknown-instruction } {##1} }
+		\clist_remove_all:Nn \l__eratables_card_clist {##1}
+	}
+}
+
+\cs_new_protected:Npn \eratables@cardinstructions #1 {
+	\__eratables_build_body:V \l__eratables_card_clist
+	\eratables@instructiontable{#1}
+}
+
+\cs_new:Npn \eratables@ifcardpseudo #1 {
+	\bool_if:NT \l__eratables_card_pseudo_bool {#1}
+}
+\ExplSyntaxOff
+
+\newcommand{\eratables@instructiontable}[1]{%
+	\begin{tabular}{@{}l@{}}%
+		\begin{eratblr}[expand=\eratables@body]{
+			colspec = {lllllll},
+			rows = {b},
+			rowsep = .5pt,
+			cell{2-Z}{5,7} = {font=\ttfamily},
+					#1
+				}
+			op & funct3 & funct7 & Type & Instruction & Description & Operation \\
+			\eratables@body
+		\end{eratblr}%
+		\iferatables@note
+		\\\noalign{\vskip.33em}{\footnotesize\sffamily$^*$Encoded in instr\textsubscript{31:25}, the upper seven bits of the immediate field}%
+		\fi
+	\end{tabular}%
+}
+
+% op & funct3 & funct7 & Type & Instruction & Description & Operation
+\RiscvDefineInstruction{lb}{0000011 (3) & 000 & -- & I & lb~~~~~rd, imm(rs1) & load byte & rd = SignExt([Address]\textsubscript{7:0})}
+\RiscvDefineInstruction{lh}{0000011 (3) & 001 & -- & I & lh~~~~~rd, imm(rs1) & load half & rd = SignExt([Address]\textsubscript{15:0})}
+\RiscvDefineInstruction{lw}{0000011 (3) & 010 & -- & I & lw~~~~~rd, imm(rs1) & load word & rd = [Address]\textsubscript{31:0}}
+\RiscvDefineInstruction{lbu}{0000011 (3) & 100 & -- & I & lbu~~~~rd, imm(rs1) & load byte unsigned & rd = ZeroExt([Address]\textsubscript{7:0})}
+\RiscvDefineInstruction{lhu}{0000011 (3) & 101 & -- & I & lhu~~~~rd, imm(rs1) & load half unsigned & rd = ZeroExt([Address]\textsubscript{15:0})}
+\RiscvDefineInstruction{addi}{0010011 (19) & 000 & -- & I & addi~~~rd, rs1, imm & add immediate & rd = rs1 + SignExt(imm)}
+\RiscvDefineInstruction*{slli}{0010011 (19) & 001 & 0000000$^*$ & I & slli~~~rd, rs1, uimm & shift left logical immediate & rd = rs1 $\ll$ uimm}
+\RiscvDefineInstruction{slti}{0010011 (19) & 010 & -- & I & slti~~~rd, rs1, imm & set less than immediate & rd = (rs1 $<$ SignExt(imm))}
+\RiscvDefineInstruction{sltiu}{0010011 (19) & 011 & -- & I & sltiu~~rd, rs1, imm & set less than immediate unsigned & rd = (rs1 $<$ SignExt(imm))}
+\RiscvDefineInstruction{xori}{0010011 (19) & 100 & -- & I & xori~~~rd, rs1, imm & xor immediate & rd = rs1 \textasciicircum{} SignExt(imm)}
+\RiscvDefineInstruction*{srli}{0010011 (19) & 101 & 0000000$^*$ & I & srli~~~rd, rs1, uimm & shift right logical immediate & rd = rs1 $\gg$ uimm}
+\RiscvDefineInstruction*{srai}{0010011 (19) & 101 & 0100000$^*$ & I & srai~~~rd, rs1, uimm & shift right arithmetic immediate & rd = rs1 $\ggg$ uimm}
+\RiscvDefineInstruction{ori}{0010011 (19) & 110 & -- & I & ori~~~~rd, rs1, imm & or immediate & rd = rs1 $|$ SignExt(imm)}
+\RiscvDefineInstruction{andi}{0010011 (19) & 111 & -- & I & andi~~~rd, rs1, imm & and immediate & rd = rs1 \& SignExt(imm)}
+\RiscvDefineInstruction{auipc}{0010111 (23) & -- & -- & U & auipc~~rd, upimm & add upper immediate to PC & rd = \{upimm, 12'b0\} + PC}
+\RiscvDefineInstruction{sb}{0100011 (35) & 000 & -- & S & sb~~~~~rs2, imm(rs1) & store byte & [Address]\textsubscript{7:0} = rs2\textsubscript{7:0}}
+\RiscvDefineInstruction{sh}{0100011 (35) & 001 & -- & S & sh~~~~~rs2, imm(rs1) & store half & [Address]\textsubscript{15:0} = rs2\textsubscript{15:0}}
+\RiscvDefineInstruction{sw}{0100011 (35) & 010 & -- & S & sw~~~~~rs2, imm(rs1) & store word & [Address]\textsubscript{31:0} = rs2}
+\RiscvDefineInstruction{add}{0110011 (51) & 000 & 0000000 & R & add~~~~rd, rs1, rs2 & add & rd = rs1 + rs2}
+\RiscvDefineInstruction{sub}{0110011 (51) & 000 & 0100000 & R & sub~~~~rd, rs1, rs2 & sub & rd = rs1 \textminus{} rs2}
+\RiscvDefineInstruction{sll}{0110011 (51) & 001 & 0000000 & R & sll~~~~rd, rs1, rs2 & shift left logical & rd = rs1 $\ll$ rs2\textsubscript{4:0}}
+\RiscvDefineInstruction{slt}{0110011 (51) & 010 & 0000000 & R & slt~~~~rd, rs1, rs2 & set less than & rd = (rs1 $<$ rs2)}
+\RiscvDefineInstruction{sltu}{0110011 (51) & 011 & 0000000 & R & sltu~~~rd, rs1, rs2 & set less than unsigned & rd = (rs1 $<$ rs2)}
+\RiscvDefineInstruction{xor}{0110011 (51) & 100 & 0000000 & R & xor~~~~rd, rs1, rs2 & xor & rd = rs1 \textasciicircum{} rs2}
+\RiscvDefineInstruction{srl}{0110011 (51) & 101 & 0000000 & R & srl~~~~rd, rs1, rs2 & shift right logical & rd = rs1 $\gg$ rs2\textsubscript{4:0}}
+\RiscvDefineInstruction{sra}{0110011 (51) & 101 & 0100000 & R & sra~~~~rd, rs1, rs2 & shift right arithmetic & rd = rs1 $\ggg$ rs2\textsubscript{4:0}}
+\RiscvDefineInstruction{or}{0110011 (51) & 110 & 0000000 & R & or~~~~~rd, rs1, rs2 & or & rd = rs1 | rs2}
+\RiscvDefineInstruction{and}{0110011 (51) & 111 & 0000000 & R & and~~~~rd, rs1, rs2 & and & rd = rs1 \& rs2}
+\RiscvDefineInstruction{mul}{0110011 (51) & 000 & 0000001 & R & mul~~~~rd, rs1, rs2 & multiply & rd = (rs1 * rs2)\textsubscript{31:0}}
+\RiscvDefineInstruction{mulh}{0110011 (51) & 001 & 0000001 & R & mulh~~~rd, rs1, rs2 & multiply high (signed) & rd = (rs1 * rs2)\textsubscript{63:32}}
+\RiscvDefineInstruction{mulhsu}{0110011 (51) & 010 & 0000001 & R & mulhsu~rd, rs1, rs2 & multiply high (signed/unsigned) & rd = (rs1 * rs2)\textsubscript{63:32}}
+\RiscvDefineInstruction{mulhu}{0110011 (51) & 011 & 0000001 & R & mulhu~~rd, rs1, rs2 & multiply high (unsigned) & rd = (rs1 * rs2)\textsubscript{63:32}}
+\RiscvDefineInstruction{div}{0110011 (51) & 100 & 0000001 & R & div~~~~rd, rs1, rs2 & divide (signed) & rd = rs1 / rs2}
+\RiscvDefineInstruction{divu}{0110011 (51) & 101 & 0000001 & R & divu~~~rd, rs1, rs2 & divide (unsigned) & rd = rs1 / rs2}
+\RiscvDefineInstruction{rem}{0110011 (51) & 110 & 0000001 & R & rem~~~~rd, rs1, rs2 & remainder (signed) & rd = rs1 \% rs2}
+\RiscvDefineInstruction{remu}{0110011 (51) & 111 & 0000001 & R & remu~~~rd, rs1, rs2 & remainder (unsigned) & rd = rs1 \% rs2}
+\RiscvDefineInstruction{lui}{0110111 (55) & -- & -- & U & lui~~~~rd, upimm & load upper immediate & rd = \{upimm, 12'b0\}}
+\RiscvDefineInstruction{beq}{1100011 (99) & 000 & -- & B & beq~~~~rs1, rs2, label & branch if = & if (rs1 == rs2) PC = BTA}
+\RiscvDefineInstruction{bne}{1100011 (99) & 001 & -- & B & bne~~~~rs1, rs2, label & branch if $\neq$ & if (rs1 $\neq$ rs2) PC = BTA}
+\RiscvDefineInstruction{blt}{1100011 (99) & 100 & -- & B & blt~~~~rs1, rs2, label & branch if $<$ & if (rs1 $<$ rs2) PC = BTA}
+\RiscvDefineInstruction{bge}{1100011 (99) & 101 & -- & B & bge~~~~rs1, rs2, label & branch if $\geq$ & if (rs1 $\geq$ rs2) PC = BTA}
+\RiscvDefineInstruction{bltu}{1100011 (99) & 110 & -- & B & bltu~~~rs1, rs2, label & branch if $<$ unsigned & if (rs1 $<$ rs2) PC = BTA}
+\RiscvDefineInstruction{bgeu}{1100011 (99) & 111 & -- & B & bgeu~~~rs1, rs2, label & branch if $\geq$ unsigned & if (rs1 $\geq$ rs2) PC = BTA}
+\RiscvDefineInstruction{jalr}{1100111 (103) & 000 & -- & I & jalr~~~rd, rs1, imm & jump and link register & PC = rs1 + SignExt(imm), rd = PC + 4}
+\RiscvDefineInstruction{jal}{1101111 (111) & -- & -- & J & jal~~~~rd, label & jump and link & PC = JTA,~~~~~~~~~~~~~~~~rd = PC + 4}
+
+% RISC-V instruction formats (R, I, S, B, U, J); the starred form adds the R4-type and the field widths
+\newlength{\eratables@bw}
+\setlength{\eratables@bw}{1.5em}
+\NewDocumentCommand{\RiscvInstructionFormats}{s}{%
+	\begin{tikzpicture}[
+			node distance=0pt,
+			outer sep=0pt,
+			every node/.style={inner sep=0pt},
+			field/.style={
+					draw,
+					minimum height=2em,
+					text centered,
+					font=\sffamily\normalsize,
+					text height=1.5ex,
+					text depth=.5ex
+				},
+			bitlabel/.style={
+					above=.5ex,
+					font=\sffamily\footnotesize
+				},
+			typelabel/.style={
+					font=\sffamily\bfseries\small,
+					anchor=west,
+					xshift=1ex
+				},
+			bitwidth/.style={
+					below=.5ex,
+					font=\sffamily\footnotesize
+				},
+		]
+		\node[field, minimum width=5\eratables@bw] (R_funct7) {funct7};
+		\node[field, minimum width=3\eratables@bw, right=of R_funct7] (R_rs2) {rs2};
+		\node[field, minimum width=3\eratables@bw, right=of R_rs2] (R_rs1) {rs1};
+		\node[field, minimum width=3\eratables@bw, right=of R_rs1] (R_funct3) {funct3};
+		\node[field, minimum width=3\eratables@bw, right=of R_funct3] (R_rd) {rd};
+		\node[field, minimum width=3\eratables@bw, right=of R_rd] (R_op) {op};
+		\node[typelabel] at (R_op.east) {R-Type};
+
+		\node[bitlabel] at (R_funct7.north) {31:25};
+		\node[bitlabel] at (R_rs2.north) {24:20};
+		\node[bitlabel] at (R_rs1.north) {19:15};
+		\node[bitlabel] at (R_funct3.north) {14:12};
+		\node[bitlabel] at (R_rd.north) {11:7};
+		\node[bitlabel] at (R_op.north) {6:0};
+
+		\node[field, minimum width=8\eratables@bw, below=of R_funct7.south west, anchor=north west] (I_imm) {imm\textsubscript{11:0}};
+		\node[field, minimum width=3\eratables@bw, right=of I_imm] (I_rs1) {rs1};
+		\node[field, minimum width=3\eratables@bw, right=of I_rs1] (I_funct3) {funct3};
+		\node[field, minimum width=3\eratables@bw, right=of I_funct3] (I_rd) {rd};
+		\node[field, minimum width=3\eratables@bw, right=of I_rd] (I_op) {op};
+		\node[typelabel] at (I_op.east) {I-Type};
+
+		\node[field, minimum width=5\eratables@bw, below=of I_imm.south west, anchor=north west] (S_imm1) {imm\textsubscript{11:5}};
+		\node[field, minimum width=3\eratables@bw, right=of S_imm1] (S_rs2) {rs2};
+		\node[field, minimum width=3\eratables@bw, right=of S_rs2] (S_rs1) {rs1};
+		\node[field, minimum width=3\eratables@bw, right=of S_rs1] (S_funct3) {funct3};
+		\node[field, minimum width=3\eratables@bw, right=of S_funct3] (S_imm2) {imm\textsubscript{4:0}};
+		\node[field, minimum width=3\eratables@bw, right=of S_imm2] (S_op) {op};
+		\node[typelabel] at (S_op.east) {S-Type};
+
+		\node[field, minimum width=5\eratables@bw, below=of S_imm1.south west, anchor=north west] (B_imm1) {imm\textsubscript{12,10:5}};
+		\node[field, minimum width=3\eratables@bw, right=of B_imm1] (B_rs2) {rs2};
+		\node[field, minimum width=3\eratables@bw, right=of B_rs2] (B_rs1) {rs1};
+		\node[field, minimum width=3\eratables@bw, right=of B_rs1] (B_funct3) {funct3};
+		\node[field, minimum width=3\eratables@bw, right=of B_funct3] (B_imm2) {imm\textsubscript{4:1,11}};
+		\node[field, minimum width=3\eratables@bw, right=of B_imm2] (B_op) {op};
+		\node[typelabel] at (B_op.east) {B-Type};
+
+		\node[field, minimum width=14\eratables@bw, below=of B_imm1.south west, anchor=north west] (U_imm) {imm\textsubscript{31:12}};
+		\node[field, minimum width=3\eratables@bw, right=of U_imm] (U_rd) {rd};
+		\node[field, minimum width=3\eratables@bw, right=of U_rd] (U_op) {op};
+		\node[typelabel] at (U_op.east) {U-Type};
+
+		\node[field, minimum width=14\eratables@bw, below=of U_imm.south west, anchor=north west] (J_imm) {imm\textsubscript{20,10:1,11,19:12}};
+		\node[field, minimum width=3\eratables@bw, right=of J_imm] (J_rd) {rd};
+		\node[field, minimum width=3\eratables@bw, right=of J_rd] (J_op) {op};
+		\node[typelabel] at (J_op.east) {J-Type};
+
+		\IfBooleanT{#1}{
+			\node[field, minimum width=3\eratables@bw, below=of J_imm.south west, anchor=north west] (R4_fs3) {fs3};
+			\node[field, minimum width=2\eratables@bw, right=of R4_fs3] (R4_funct2) {funct2};
+			\node[field, minimum width=3\eratables@bw, right=of R4_funct2] (R4_fs2) {fs2};
+			\node[field, minimum width=3\eratables@bw, right=of R4_fs2] (R4_fs1) {fs1};
+			\node[field, minimum width=3\eratables@bw, right=of R4_fs1] (R4_funct3) {funct3};
+			\node[field, minimum width=3\eratables@bw, right=of R4_funct3] (R4_fd) {fd};
+			\node[field, minimum width=3\eratables@bw, right=of R4_fd] (R4_op) {op};
+			\node[typelabel] at (R4_op.east) {R4-Type};
+
+			\node[bitwidth] at (R4_fs3.south) {5 bits};
+			\node[bitwidth] at (R4_funct2.south) {2 bits};
+			\node[bitwidth] at (R4_fs2.south) {5 bits};
+			\node[bitwidth] at (R4_fs1.south) {5 bits};
+			\node[bitwidth] at (R4_funct3.south) {3 bits};
+			\node[bitwidth] at (R4_fd.south) {5 bits};
+			\node[bitwidth] at (R4_op.south) {7 bits};
+		}
+	\end{tikzpicture}%
+}
+
+% Notation used in the instruction table
+\NewDocumentCommand{\RiscvInstructionLegend}{O{}}{%
+	\begin{eratblr}{
+			colspec = {ll},
+			rowsep = 1.5pt,
+			cell{2-Z}{1} = {font=\ttfamily},
+			#1
+		}
+		Notation  & Meaning                                                                \\
+		imm       & signed immediate in imm\textsubscript{11:0}                            \\
+		uimm      & 5-bit unsigned immediate in imm\textsubscript{4:0}                     \\
+		upimm     & 20 upper bits of a 32-bit immediate                                    \\
+		Address   & memory address: rs1 + SignExt(imm\textsubscript{11:0})                 \\
+		[Address] & data at memory location Address                                        \\
+		BTA       & branch target address: PC + SignExt(\{imm\textsubscript{12:1}, 1'b0\}) \\
+		JTA       & jump target address: PC + SignExt(\{imm\textsubscript{20:1}, 1'b0\})   \\
+		label     & text indicating instruction address                                    \\
+		SignExt   & value sign-extended to 32 bits                                         \\
+		ZeroExt   & value zero-extended to 32 bits                                         \\
+		csr       & control and status register                                            \\
+	\end{eratblr}%
+}
+
+\NewDocumentCommand{\RiscvPseudoInstructionTable}{O{}}{%
+	\begin{tabular}{@{}l@{}}%
+		\begin{eratblr}{
+			colspec = {llll},
+			rows = {m},
+			rowsep = .5pt,
+			cell{2-Z}{1,2,4} = {font=\ttfamily},
+					#1
+				}
+			Pseudoinstruction              & RISC-V Instructions                                                                                 & Description                     & Operation                     \\
+			li rd, imm\textsubscript{31:0} & {lui rd, imm\textsubscript{31:12}$^\dagger$                                                       \\ addi rd, rd, imm\textsubscript{11:0}}         & load 32-bit immediate           & rd = imm\textsubscript{31:0}  \\
+			mv rd, rs1                     & addi rd, rs1, 0                                                                                     & move (register copy)            & rd = rs1                      \\
+			j label                        & jal x0, label                                                                                       & jump                            & PC = label                    \\
+			jal label                      & jal ra, label                                                                                       & jump and link                   & PC = label,~~~~~~~ra = PC + 4 \\
+			jr rs1                         & jalr x0, rs1, 0                                                                                     & jump register                   & PC = rs1                      \\
+			jalr rs1                       & jalr ra, rs1, 0                                                                                     & jump and link register          & PC = rs1,~~~~~~~~~ra = PC + 4 \\
+			ret                            & jalr x0, ra, 0                                                                                      & return from function            & PC = ra                       \\
+			call label                     & jal ra, label                                                                                       & call nearby function            & PC = label,~~~~~~~ra = PC + 4 \\
+			call label                     & {auipc ra, offset\textsubscript{31:12}$^\dagger$                                                  \\ jalr ra, ra, offset\textsubscript{11:0}} & call far away function          & PC = PC + offset, ra = PC + 4 \\
+			la rd, symbol                  & {auipc rd, symbol\textsubscript{31:12}$^\dagger$                                                  \\ addi rd, rd, symbol\textsubscript{11:0}} & load address of global variable & rd = PC + symbol              \\
+		\end{eratblr}%
+		\\\noalign{\vskip.33em}{\footnotesize\sffamily$^\dagger$If bit 11 of the immediate / offset / symbol is 1, the upper immediate is incremented by 1.}%
+		\\{\footnotesize\sffamily\texttt{symbol} and \texttt{offset} are the 32-bit PC-relative addresses of a label and a global variable, respectively.}%
+	\end{tabular}%
+}
+
+% Complete reference card: instruction formats and notation, instruction table, pseudoinstructions. Keys:
+% instructions = {<list>} (default: all), exclude = {<list>}, pseudo = true|false (default: true)
+\newsavebox{\eratables@formatsbox}
+\newsavebox{\eratables@legendbox}
+\newlength{\eratables@cardwidth}
+\newlength{\eratables@cardheight}
+\newlength{\eratables@legendrowsep}
+\NewDocumentCommand{\RiscvReferenceCard}{O{}}{%
+	\begingroup
+	\eratables@setcardkeys{#1}%
+	\setlength{\fboxsep}{1em}%
+	\setlength{\fboxrule}{.4pt}%
+	\sbox{\eratables@formatsbox}{\RiscvInstructionFormats*}%
+	\setlength{\eratables@legendrowsep}{1.5pt}%
+	\sbox{\eratables@legendbox}{\RiscvInstructionLegend}%
+	\setlength{\eratables@cardheight}{\dimexpr\ht\eratables@formatsbox+\dp\eratables@formatsbox+2\fboxsep+2\fboxrule\relax}%
+	\ifdim\dimexpr\ht\eratables@legendbox+\dp\eratables@legendbox\relax<\eratables@cardheight
+		\addtolength{\eratables@legendrowsep}{\dimexpr(\eratables@cardheight-\ht\eratables@legendbox-\dp\eratables@legendbox)/24\relax}%
+		\sbox{\eratables@legendbox}{\RiscvInstructionLegend[rowsep=\eratables@legendrowsep]}%
+	\else
+		\setlength{\eratables@cardheight}{\dimexpr\ht\eratables@legendbox+\dp\eratables@legendbox\relax}%
+	\fi
+	\setlength{\eratables@cardwidth}{\dimexpr\wd\eratables@formatsbox+2\fboxsep+2\fboxrule+1em+\wd\eratables@legendbox\relax}%
+	\begin{tabular}{@{}l@{}}%
+		\fcolorbox{eratablesrule}{white}{%
+			\parbox[c][\dimexpr\eratables@cardheight-2\fboxsep-2\fboxrule\relax][c]{\wd\eratables@formatsbox}{\usebox{\eratables@formatsbox}}%
+		}\hspace{1em}\usebox{\eratables@legendbox}%
+		\\\noalign{\vskip1.5ex}
+		\eratables@cardinstructions{colspec = {llllXll}, width = \eratables@cardwidth}%
+		\eratables@ifcardpseudo{%
+		\\\noalign{\vskip1.5ex}
+			\RiscvPseudoInstructionTable[colspec = {XXXX}, width = \eratables@cardwidth]%
+		}%
+	\end{tabular}%
+	\endgroup
+}
+
+% ASCII table
+\newcommand{\eratables@asciicell}[2]{%
+	\pgfmathparse{Hex(#1)}%
+	{#1 \\[-4pt] 0x\pgfmathresult} \\[4pt]%
+	\pgfmathparse{(#1<33 || #1>126) ? 1 : 0}%
+	\let\isNonPrintable\pgfmathresult%
+	\ifnum\isNonPrintable=1%
+		{\tikz \node[dashed,minimum height=0pt,minimum width=0pt,text width=,inner sep=2pt] {\large #2};}%
+	\else%
+		{\Large #2}%
+	\fi%
+}
+\NewDocumentCommand{\AsciiTable}{}{%
+	\begingroup
+	\let\asciicell\eratables@asciicell
+	\begin{tikzpicture}
+		\node[text width=50mm,font=\sffamily\Large,align=center,anchor=center] (lab) {ASCII (1977/1986)\\ISO/IEC 646:1991};
+		\matrix (ascii) [
+		below=0 of lab.south,
+		matrix of nodes,
+		ampersand replacement=\&,
+		nodes={
+				draw=eratablesrule,
+				fill=white,
+				text width=15mm,
+				minimum width=15mm,
+				minimum height=17mm,
+				anchor=north,
+				align=center,
+				font=\ttfamily,
+				inner sep=1pt,
+			},
+		every odd row/.style={nodes={fill=eratablesstripe}},
+		row 1/.style={nodes={minimum height=7mm}},
+		column 1/.style={nodes={text width=8mm,minimum width=8mm}},
+		head/.style={fill=eratableshead,text=white,font=\ttfamily\bfseries\large},
+		column sep=-\pgflinewidth,
+		row sep=-\pgflinewidth
+		] {
+		|[head]| {} \& |[head]| x0 \& |[head]| x1 \& |[head]| x2 \& |[head]| x3 \& |[head]| x4 \& |[head]| x5 \& |[head]| x6 \& |[head]| x7 \& |[head]| x8 \& |[head]| x9 \& |[head]| xA \& |[head]| xB \& |[head]| xC \& |[head]| xD \& |[head]| xE \& |[head]| xF \\
+		|[head]| 0x \& {\asciicell{0}{NUL}} \& {\asciicell{1}{SOH}} \& {\asciicell{2}{STX}} \& {\asciicell{3}{ETX}} \&
+		{\asciicell{4}{EOT}} \& {\asciicell{5}{ENQ}} \& {\asciicell{6}{ACK}} \& {\asciicell{7}{BEL}} \&
+		{\asciicell{8}{BS}} \& {\asciicell{9}{HT}} \& {\asciicell{10}{LF}} \& {\asciicell{11}{VT}} \&
+		{\asciicell{12}{FF}} \& {\asciicell{13}{CR}} \& {\asciicell{14}{SO}} \& {\asciicell{15}{SI}} \\
+		|[head]| 1x \& {\asciicell{16}{DLE}} \& {\asciicell{17}{DC1}} \& {\asciicell{18}{DC2}} \& {\asciicell{19}{DC3}} \&
+		{\asciicell{20}{DC4}} \& {\asciicell{21}{NAK}} \& {\asciicell{22}{SYN}} \& {\asciicell{23}{ETB}} \&
+		{\asciicell{24}{CAN}} \& {\asciicell{25}{EM}} \& {\asciicell{26}{SUB}} \& {\asciicell{27}{ESC}} \&
+		{\asciicell{28}{FS}} \& {\asciicell{29}{GS}} \& {\asciicell{30}{RS}} \& {\asciicell{31}{US}} \\
+		|[head]| 2x \& {\asciicell{32}{SPACE}} \& {\asciicell{33}{!}} \& {\asciicell{34}{\texttt{"}}} \& {\asciicell{35}{\#}} \&
+		{\asciicell{36}{\$}} \& {\asciicell{37}{\%}} \& {\asciicell{38}{\char`\&}} \& {\asciicell{39}{\textquotesingle}} \&
+		{\asciicell{40}{(}} \& {\asciicell{41}{)}} \& {\asciicell{42}{*}} \& {\asciicell{43}{+}} \&
+		{\asciicell{44}{,}} \& {\asciicell{45}{-}} \& {\asciicell{46}{.}} \& {\asciicell{47}{/}} \\
+		|[head]| 3x \& {\asciicell{48}{0}} \& {\asciicell{49}{1}} \& {\asciicell{50}{2}} \& {\asciicell{51}{3}} \&
+		{\asciicell{52}{4}} \& {\asciicell{53}{5}} \& {\asciicell{54}{6}} \& {\asciicell{55}{7}} \&
+		{\asciicell{56}{8}} \& {\asciicell{57}{9}} \& {\asciicell{58}{:}} \& {\asciicell{59}{;}} \&
+		{\asciicell{60}{<}} \& {\asciicell{61}{=}} \& {\asciicell{62}{>}} \& {\asciicell{63}{?}} \\
+		|[head]| 4x \& {\asciicell{64}{@}} \& {\asciicell{65}{A}} \& {\asciicell{66}{B}} \& {\asciicell{67}{C}} \&
+		{\asciicell{68}{D}} \& {\asciicell{69}{E}} \& {\asciicell{70}{F}} \& {\asciicell{71}{G}} \&
+		{\asciicell{72}{H}} \& {\asciicell{73}{I}} \& {\asciicell{74}{J}} \& {\asciicell{75}{K}} \&
+		{\asciicell{76}{L}} \& {\asciicell{77}{M}} \& {\asciicell{78}{N}} \& {\asciicell{79}{O}} \\
+		|[head]| 5x \& {\asciicell{80}{P}} \& {\asciicell{81}{Q}} \& {\asciicell{82}{R}} \& {\asciicell{83}{S}} \&
+		{\asciicell{84}{T}} \& {\asciicell{85}{U}} \& {\asciicell{86}{V}} \& {\asciicell{87}{W}} \&
+		{\asciicell{88}{X}} \& {\asciicell{89}{Y}} \& {\asciicell{90}{Z}} \& {\asciicell{91}{[}} \&
+		{\asciicell{92}{\textbackslash}} \& {\asciicell{93}{]}} \& {\asciicell{94}{\textasciicircum}} \& {\asciicell{95}{\_}} \\
+		|[head]| 6x \& {\asciicell{96}{\textasciigrave}} \& {\asciicell{97}{a}} \& {\asciicell{98}{b}} \& {\asciicell{99}{c}} \&
+		{\asciicell{100}{d}} \& {\asciicell{101}{e}} \& {\asciicell{102}{f}} \& {\asciicell{103}{g}} \&
+		{\asciicell{104}{h}} \& {\asciicell{105}{i}} \& {\asciicell{106}{j}} \& {\asciicell{107}{k}} \&
+		{\asciicell{108}{l}} \& {\asciicell{109}{m}} \& {\asciicell{110}{n}} \& {\asciicell{111}{o}} \\
+		|[head]| 7x \& {\asciicell{112}{p}} \& {\asciicell{113}{q}} \& {\asciicell{114}{r}} \& {\asciicell{115}{s}} \&
+		{\asciicell{116}{t}} \& {\asciicell{117}{u}} \& {\asciicell{118}{v}} \& {\asciicell{119}{w}} \&
+		{\asciicell{120}{x}} \& {\asciicell{121}{y}} \& {\asciicell{122}{z}} \& {\asciicell{123}{\{}} \&
+		{\asciicell{124}{\textbar}} \& {\asciicell{125}{\}}} \& {\asciicell{126}{\textasciitilde}} \& {\asciicell{127}{DEL}} \\
+		};
+	\end{tikzpicture}%
+	\endgroup
+}
