@@ -1,12 +1,11 @@
 \PassOptionsToClass{onlytextwidth}{beamer}
 \input{preamble}
+\usepackage{eratables}
 
 % processor
 \ctikzset{processor/font=\fontsize{10}{12}\fontfamily{lmss}\selectfont}
 \tikzset{font=\fontsize{10}{12}\fontfamily{lmss}\selectfont}
 \definecolor{modblue}{HTML}{288DCC}
-
-\graphicspath{ {./resources/}, {../riscv-circuitikz/figures/} }
 
 \title{Übung 08: Maschinensprache \\und Single-Cycle-Prozessor}
 \subtitle{Einführung in die Rechnerarchitektur}
@@ -24,80 +23,67 @@
 	\end{center}
 \end{frame}
 
-\begin{frame}[c, fragile]{Instruktionstypen\footnote{NB: Die Befehle für die einzelnen Typen sind nur auszugsweise angegeben.}}{}
-	\setlength{\extrarowheight}{5pt}
-	\begin{tabularx}{0.9\textwidth}{lXl}
-		\texttt{R}  & Register-Register-Operationen                      & \texttt{add}, \texttt{sub}, \texttt{sll}  \\
-		\texttt{I}  & Short Immediates (12 Bit) und Ladebefehle          & \texttt{jalr}, \texttt{lw}, \texttt{ori}  \\
-		\texttt{S}  & Speicherbefehle                                    & \texttt{sw}, \texttt{sh}                  \\
-		\texttt{B}  & Branches (bedingte Sprünge)                        & \texttt{beq}, \texttt{blt}, \texttt{bgtu} \\
-		\texttt{U}  & Long Immediates (20 Bit)                           & \texttt{lui}, \texttt{auipc}              \\
-		\texttt{J}  & Jumps (unbedingte Sprüge) mit Long Immediate       & \texttt{jal}                              \\
-		\texttt{R4} & Floating-Point-Operationen, für ERA nicht relevant &                                           \\
-	\end{tabularx}
-\end{frame}
-
-\begin{frame}[c, fragile]{Assemblierung}{}
+\begin{frame}[c]{Instruktionsformate (1)}{}
 	\begin{center}
-		\includegraphics[width=0.75\textwidth]{w08_risc_v_types.pdf}\\
-		\vspace*{\baselineskip}
-		\tiny (Quelle: Vorlesungsmaterialien ERA)
+		\setlength{\extrarowheight}{5pt}
+		\begin{tabularx}{0.9\textwidth}{cXl}
+			\textbf{R} & Register-Register-Operationen                 & \texttt{add}, \texttt{sll}, \textellipsis               \\
+			\textbf{I} & Short Immediates (12 Bit) und Ladebefehle     & \texttt{ori}, \texttt{lw}, \texttt{jalr}, \textellipsis \\
+			\textbf{S} & Speicherbefehle                               & \texttt{sw}, \texttt{sh}, \textellipsis                 \\
+			\textbf{B} & Branches (bedingte Sprünge)                   & \texttt{beq}, \texttt{blt}, \textellipsis               \\
+			\textbf{U} & Long Immediates (20 Bit)                      & \texttt{lui}, \texttt{auipc}                            \\
+			\textbf{J} & Jumps (unbedingte Sprünge) mit Long Immediate & \texttt{jal}                                            \\
+		\end{tabularx}
 	\end{center}
-
 \end{frame}
 
-\begin{frame}[c, fragile]{Assemblierung: Beispiel}{}
+\begin{frame}[c]{Instruktionsformate (2)}{}
+	\begin{center}
+		\resizebox{0.8\textwidth}{!}{\RiscvInstructionFormats}
+	\end{center}
+\end{frame}
+
+\begin{frame}[c]{Assemblierung: Beispiel}{}
 	\begin{columns}[c]
-		\begin{column}{0.5\textwidth}
+		\begin{column}{0.45\textwidth}
 			\begin{enumerate}
-				\item<1-> Instruktionstyp feststellen \only<2->{$\rightarrow$ \texttt{R}}
-				\item<2-> Dazugehöriges Layout in Tabelle finden
-				\item<3-> Instruktion in Tabelle finden
-				\item<4-> Instruktionsspezifische Werte ablesen
-				\item<5-> Registermapping: ($\texttt{zero} \mapsto \texttt{x0}, \ldots, \texttt{t6} \mapsto \texttt{x31}$)
-				\item<6-> Binärzahl zusammenbauen
+				\item<1-> Typ feststellen \only<2->{$\rightarrow$ \textbf{R}}
+				\item<3-> Layout in Tabelle finden
+				\item<4-> \texttt{op}, \texttt{funct3}, \texttt{funct7} ablesen
+				\item<5-> Registermapping
+				\item<6-> Bits zusammensetzen
 			\end{enumerate}
 		\end{column}%
-		\begin{column}{0.5\textwidth}
+		\begin{column}{0.55\textwidth}
 			\centering
-			\begin{tikzpicture}
-				\def\spc{0.5cm}
-				\node[draw=none] (instr) at (0,0)  {\large\texttt{xor t2, t1, t0}};
-
-				\node[below=\spc of instr, visible on=<2->] (tabtype) {
-					\includegraphics[width=\textwidth]{w08_r_type.pdf}
-				};
-
-				\node[below=\spc of tabtype, visible on=<3->] (tabinstr)  {
-					\resizebox{\textwidth}{!}{
-						\setlength{\extrarowheight}{2.5pt}
-						\begin{tabular}{|l|c|c|c|l|}
-							\hline
-							\rowcolor[HTML]{0078C3}
-							{\color{white}\textbf{op}} & {\color{white}\textbf{funct3}} & {\color{white}\textbf{funct7}} & {\color{white}\textbf{Type}} & {\color{white}\textbf{Instruction}} \\ \hline
-							0110011 (51)               & 100                            & 0000000                        & R                            & \texttt{xor rd, rs1, rs2}           \\ \hline
-						\end{tabular}
-					}
-				};
-
-				\node[draw=none, below=\spc of tabinstr, visible on=<5->] (regmap) {\large\texttt{t2} $\mapsto$ \texttt{x7}, \texttt{t1} $\mapsto$ \texttt{x6}, \texttt{t0} $\mapsto$ \texttt{x5} };
-			\end{tikzpicture}
+			{\large\texttt{xor t2, t1, t0}}\\[0.5em]
+			\visible<4->{\resizebox{\linewidth}{!}{%
+					\begin{eratblr}{colspec = {lllll}, cell{2}{5} = {font=\ttfamily}}
+						op           & funct3 & funct7  & Type & Instruction      \\
+						0110011 (51) & 100    & 0000000 & R    & xor rd, rs1, rs2 \\
+					\end{eratblr}}}\\[0.5em]
+			\visible<5->{\texttt{t2} $\mapsto$ \texttt{x7},\quad \texttt{t1} $\mapsto$ \texttt{x6},\quad \texttt{t0} $\mapsto$ \texttt{x5}}
 		\end{column}
 	\end{columns}
+	\vspace{1em}
 	\begin{center}
-		\vspace*{0.5cm}
-		\begin{center}
-			\Large
-			%		$(0000000\;00101\;00110\;100\;00111\;0110011)_2 = \textrm{0x005343B3}$
-			\only<6>{\texttt{funct7}\quad\texttt{rs2}\quad\texttt{rs1}\quad\texttt{funct3}\quad\texttt{rd}\quad\texttt{op}}
-			\only<7>{\textcolor{TUMBlue}{\texttt{funct7}}\quad\texttt{rs2}\quad\texttt{rs1}\quad\textcolor{TUMBlue}{\texttt{funct3}}\quad\texttt{rd}\quad\textcolor{TUMBlue}{\texttt{op}}}
-			\only<8>{\textcolor{TUMBlue}{\texttt{0000000}}\quad\texttt{rs2}\quad\texttt{rs1}\quad\textcolor{TUMBlue}{\texttt{100}}\quad\texttt{rd}\quad\textcolor{TUMBlue}{\texttt{0110011}}}
-			\only<9>{\texttt{0000000}\quad\texttt{rs2}\quad\texttt{rs1}\quad\texttt{100}\quad\texttt{rd}\quad\texttt{0110011}}
-			\only<10>{\texttt{0000000}\quad\textcolor{TUMBlue}{\texttt{rs2}}\quad\textcolor{TUMBlue}{\texttt{rs1}}\quad\texttt{100}\quad\textcolor{TUMBlue}{\texttt{rd}}\quad\texttt{0110011}}
-			\only<11>{\texttt{0000000}\quad\textcolor{TUMBlue}{\texttt{00101}}\quad\textcolor{TUMBlue}{\texttt{00110}}\quad\texttt{100}\quad\textcolor{TUMBlue}{\texttt{00111}}\quad\texttt{0110011}}
-			\only<12>{\texttt{0000000}\quad\texttt{00101}\quad\texttt{00110}\quad\texttt{100}\quad\texttt{00111}\quad\texttt{0110011}}
-			\only<13>{\texttt{0b\;0000\;0000\;0101\;0011\;0100\;0011\;1011\;0011 = 0x005343B3}}
-		\end{center}
+		\visible<3->{%
+			\begin{tikzpicture}[
+					field/.style={draw, minimum width=5em, minimum height=1.8em, text height=1.5ex, text depth=.5ex, inner sep=0pt, font=\ttfamily},
+					mat/.style={matrix of nodes, ampersand replacement=\&, nodes={field},
+							column sep=-\pgflinewidth, row sep=-\pgflinewidth,
+							column 1/.style={nodes={minimum width=8em}}},
+					val/.style={text=black},
+					reg/.style={text=black},
+				]
+				\matrix[mat] (m) {
+				|[val]| funct7                 \& |[reg]| rs2                  \& |[reg]| rs1                  \& |[val]| funct3           \& |[reg]| rd                   \& |[val]| op                     \\
+				|[val]| {\visible<4->{0000000}} \& |[reg]| {\visible<5->{00101}} \& |[reg]| {\visible<5->{00110}} \& |[val]| {\visible<4->{100}} \& |[reg]| {\visible<5->{00111}} \& |[val]| {\visible<4->{0110011}} \\
+				};
+				\foreach \c/\p in {1/31:25, 2/24:20, 3/19:15, 4/14:12, 5/11:7, 6/6:0}
+				\node[above=.3ex, font=\sffamily\footnotesize] at (m-1-\c.north) {\p};
+				\node[below=0.5em of m, visible on=<6->] {\Large\texttt{0b\,0000\,0000\,0101\,0011\,0100\,0011\,1011\,0011} $=$ \texttt{0x005343B3}};
+			\end{tikzpicture}}
 	\end{center}
 \end{frame}
 
@@ -124,7 +110,7 @@
 		\item \href{https://www.moodle.tum.de/course/view.php?id=121343}{ERA-Moodle-Kurs}
 		\item \href{https://artemis.tum.de/courses/596/exercises/21744}{ERA-Artemis-Kurs}
 		\item \href{https://github.com/hneemann/Digital}{GitHub: Digital}
-		\item \href{https://riscvasm.lucasteske.dev/}{RISC-V Assembler}
+		\item \href{https://luplab.gitlab.io/rvcodecjs/}{RISC-V Instruktions-Encoder/-Decoder (rvcodec.js)}
 	\end{itemize}
 \end{frame}
 
