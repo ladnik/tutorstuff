@@ -1,0 +1,177 @@
+\PassOptionsToClass{onlytextwidth}{beamer}
+\input{preamble}
+
+% processor
+\ctikzset{processor/font=\fontsize{10}{12}\fontfamily{lmss}\selectfont}
+\tikzset{font=\fontsize{10}{12}\fontfamily{lmss}\selectfont}
+\definecolor{modblue}{HTML}{288DCC}
+
+\graphicspath{ {./resources/}, {../riscv-circuitikz/figures/} }
+
+\def\TikZ{Ti\emph{k}Z}
+\def\Circuitikz{Circui\TikZ}
+
+\title{Übung 09: Automaten \\und
+	Multi-Cycle-Prozessor}
+\subtitle{Einführung in die Rechnerarchitektur}
+\date{\DTMdisplaydate{2026}{12}{11}{-1}}
+
+\begin{document}
+
+\maketitle
+
+\begin{frame}[c, fragile]{}{}
+	\begin{center}
+		\LARGE  Keine Garantie für die Richtigkeit der Tutorfolien.
+
+		\Large Bei Unklarheiten/Unstimmigkeiten haben VL/ZÜ-Folien recht!
+	\end{center}
+\end{frame}
+
+\begin{frame}[fragile, c]{Endliche Automaten (1)}{}
+	\begin{itemize}
+		\item Repräsentiert Funktion einer sequentiellen (d.h. zustandsabhängigen) Schaltung
+		\item Wechsel zwischen Zuständen; Folgezustand abhängig von aktuellem Zustand und Eingabe
+		\item als Diagramm: Zustände $\rightarrow$ Kreise, Übergänge $\rightarrow$ Kanten, Bedingungen $\rightarrow$ Kantenbeschriftungen
+		\item als 6-Tupel $(I, O, S, s_0, \delta, \lambda)$:
+		      \begin{itemize}
+			      \item $I$: Menge möglicher Eingaben, $O$: Menge möglicher Ausgaben
+			      \item $S$: Zustandsmenge, $s_0\in S$: Startzustand
+			      \item $\delta:  S\times I\rightarrow S$: Zustandsübergangsfunktion
+			      \item $\lambda: S\rightarrow O$ (Moore), $\lambda: S\times I\rightarrow O$ (Mealy): Ausgabefunktion
+		      \end{itemize}
+	\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile, c]{Endliche Automaten (2)}{}
+	\begin{columns}[c]
+		\begin{column}{0.5\textwidth}
+			\begin{center}
+				\textbf{Moore-Automat}\\
+				{\scriptsize Ausgabe abhängig von aktuellem Zustand}\\
+				\resizebox{!}{0.65\textheight}{
+					\begin{tikzpicture}[initial text=]
+						\node[state with output, initial] (q0) {$q_0$  \nodepart{lower} $00$};
+						\node[state with output] (q1) [above right=of q0] {$q_1$  \nodepart{lower} $01$};
+						\node[state with output] (q2) [below right=of q0] {$q_2$  \nodepart{lower} $10$};
+						\node[state with output] (q3)  [below right=of q1] {$q_3$  \nodepart{lower} $11$};
+
+						\path[->, every node/.style={execute at begin node=$, execute at end node=$}]
+						(q0) edge node [above left]  {0} (q1)
+						edge node [below left]  {1} (q2)
+						(q1) edge node [above right] {1} (q3)
+						edge [loop above] node {0} ()
+						(q2) edge node [below right] {0} (q3)
+						edge [loop below] node {1} ()
+						(q3) edge [loop right] node {0} ()
+						(q3) edge node [above] {1} (q0);
+					\end{tikzpicture}
+				}
+			\end{center}
+		\end{column}
+		\begin{column}{0.5\textwidth}
+			\begin{center}
+				\textbf{Mealy-Automat}\\
+				{\scriptsize Ausgabe abhängig von aktuellem Zustand + Eingabe}\\
+				\resizebox{!}{0.65\textheight}{
+					\begin{tikzpicture}[initial text=]
+						\node[state, initial] (q0) {$q_0$};
+						\node[state] (q1) [above right=of q0] {$q_1$};
+						\node[state] (q2) [below right=of q0] {$q_2$};
+						\node[state] (q3)  [below right=of q1] {$q_3$};
+
+						\path[->, every node/.style={execute at begin node=$, execute at end node=$}]
+						(q0) edge node [above left]  {0/01} (q1)
+						edge node [below left]  {1/10} (q2)
+						(q1) edge node [above right] {1/11} (q3)
+						edge [loop above] node {0/01} ()
+						(q2) edge node [below right] {0/11} (q3)
+						edge [loop below] node {1/10} ()
+						(q3) edge [loop right] node {0/11} ()
+						(q3) edge node [above] {1/00} (q0);
+					\end{tikzpicture}
+				}
+			\end{center}
+		\end{column}
+	\end{columns}
+	\begin{center}
+		{\scriptsize $I=\{0, 1\}$, $O=\{00, 01, 10, 11\}$, $S=\{q_0, q_1, q_2, q_3\}, \delta, \lambda$ (abh. vom Typ)}
+	\end{center}
+\end{frame}
+
+\begin{frame}[fragile, c]{Endliche Automaten: Realisierung}{}
+	\begin{columns}[c]
+		\begin{column}{0.5\textwidth}
+			\begin{itemize}
+				\item One-Hot-Kodierung: Genau 1 FF ist auf 1 (aktueller Zustand); einfach, aber verschwenderisch
+				\item Binärkodierung: FFs zusammen bilden Binärzahl des aktuellen Zustands; spart FFs, aber komplexer
+				\item Mikroprogrammiertes Steuerwerk: Nur ein Speicherbaustein, enthält vollständigen Automaten. (Zustand, Eingabe) wird als Adresse interpretiert, Speicherinhalt (Folgezustand, Ausgabe)
+			\end{itemize}
+		\end{column}
+		\begin{column}{0.5\textwidth}
+			\begin{table}[]
+				\begin{tabular}{c|c|c}
+					Zustand & One-Hot & Binär \\ \hline
+					$q_0$   & $0001$  & $00$  \\
+					$q_1$   & $0010$  & $01$  \\
+					$q_2$   & $0100$  & $10$  \\
+					$q_3$   & $1000$  & $11$
+				\end{tabular}
+			\end{table}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+
+\begin{frame}[c, fragile]{Multi-Cycle-Prozessor}{}
+	\begin{columns}[c]
+		\begin{column}{\textwidth}
+			\begin{itemize}
+				\item Grundidee: Aufteilung einer Instruktion in mehrere Schritte (d.h. mehrere Taktzyklen)
+				      \begin{itemize}
+					      \item Wiederverwendung von Hardware (bspw. ALU)
+					      \item kürzere kritische Pfade $\rightarrow$ höhere Taktfrequenz möglich\footnote[frame]{allerdings benötigt eine Instruktion auch mehrere Taktzyklen}
+					      \item komplexeres Steuerwerk (Zustandsautomat)
+				      \end{itemize}
+				\item MC-Prozessoren heute nicht mehr relevant, aber Grundidee wird im pipelined Prozessor angewandt
+			\end{itemize}
+		\end{column}%
+	\end{columns}
+\end{frame}
+
+\begin{frame}[c]{Multi-Cycle-Prozessor: Schaltbild}{}
+	\begin{center}
+		\resizebox{0.85\textwidth}{!}{
+			\input{riscv_mc.tikz}
+		}
+	\end{center}
+\end{frame}
+
+\begin{frame}[c]{Multi-Cycle-Prozessor: Automat}{}
+	\begin{center}
+		\resizebox{0.6\textwidth}{!}{
+			\input{riscv_mc_automaton.tikz}
+		}
+	\end{center}
+\end{frame}
+
+\begin{frame}[c, fragile]{}{}
+	\begin{center}
+		\LARGE Fragen?
+	\end{center}
+\end{frame}
+
+\begin{frame}[c, fragile]{Links}{}
+	\begin{itemize}
+		\item Zulip: \href{https://zulip.cit.tum.de/#narrow/channel/3254-ERA-Tutorium-.E2.80.93-Mi-1600-1}{\enquote{ERA Tutorium -- Mi-1600-1}}
+		      bzw. \href{https://zulip.cit.tum.de/#narrow/channel/3266-ERA-Tutorium-.E2.80.93-Fr-1600-1}{\enquote{ERA Tutorium -- Fr-1600-1}}
+		\item \href{https://www.moodle.tum.de/course/view.php?id=121343}{ERA-Moodle-Kurs}
+		\item \href{https://artemis.tum.de/courses/596/exercises/21744}{ERA-Artemis-Kurs}
+		\item \href{https://github.com/hneemann/Digital}{GitHub: Digital}
+		\item \href{https://github.com/ladnik/riscv-circuitikz}{Meine \Circuitikz{}-library für schöne Prozessorgrafiken :)}
+	\end{itemize}
+\end{frame}
+
+\maketitle
+
+\end{document}
